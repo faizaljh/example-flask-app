@@ -1,0 +1,142 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Agent {
+  id            String       @id @default(cuid())
+  name          String       @unique
+  isActive      Boolean      @default(true)
+  reactionEmoji String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  assignments   Assignment[]
+  tickets       Ticket[]     @relation("AgentTickets")
+  answeredTickets Ticket[]   @relation("AgentAnsweredTickets")
+  user          User?
+}
+
+model User {
+  id                    String                  @id @default(cuid())
+  username              String                  @unique
+  passwordHash          String
+  isAdmin               Boolean                 @default(false)
+  agentId               String                  @unique
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  agent                 Agent                   @relation(fields: [agentId], references: [id])
+  feedbackAuthored      Feedback[]              @relation("FeedbackAuthor")
+  feedbackHandled       Feedback[]              @relation("FeedbackHandler")
+  feedbackStatusChanges FeedbackStatusHistory[] @relation("FeedbackStatusChangedBy")
+}
+
+model Ticket {
+  id               String       @id @default(cuid())
+  subject          String
+  link             String
+  discordMessageId String?
+  status           TicketStatus @default(NEW)
+  createdAt        DateTime     @default(now())
+  assignedAt       DateTime?
+  answeredAt       DateTime?
+  resolutionNote   String?      @db.Text
+  assignedAgentId  String?
+  answeredByAgentId String?
+  assignments      Assignment[]
+  assignedAgent    Agent?       @relation("AgentTickets", fields: [assignedAgentId], references: [id])
+  answeredByAgent  Agent?       @relation("AgentAnsweredTickets", fields: [answeredByAgentId], references: [id])
+
+  @@index([createdAt], map: "Ticket_createdAt_idx")
+  @@index([status, createdAt], map: "Ticket_status_createdAt_idx")
+  @@index([answeredAt], map: "Ticket_answeredAt_idx")
+  @@index([assignedAgentId], map: "Ticket_assignedAgentId_fkey")
+  @@index([answeredByAgentId], map: "Ticket_answeredByAgentId_fkey")
+}
+
+model Assignment {
+  id         String   @id @default(cuid())
+  ticketId   String
+  agentId    String
+  assignedAt DateTime @default(now())
+  agent      Agent    @relation(fields: [agentId], references: [id])
+  ticket     Ticket   @relation(fields: [ticketId], references: [id])
+
+  @@index([agentId], map: "Assignment_agentId_fkey")
+  @@index([ticketId], map: "Assignment_ticketId_fkey")
+}
+
+model Settings {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String   @db.Text
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model DiscussionMessage {
+  id                  String   @id @default(cuid())
+  agentName           String
+  content             String   @db.Text
+  createdAt           DateTime @default(now())
+  isRead              Boolean  @default(false)
+  mentionedAgentNames String   @default("[]") @db.Text
+
+  @@index([createdAt])
+  @@index([isRead])
+}
+
+model Feedback {
+  id           String                  @id @default(cuid())
+  title        String
+  message      String                  @db.Text
+  status       FeedbackStatus          @default(PENDING)
+  adminNote    String?                 @db.Text
+  authorId     String
+  handledById  String?
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+  author       User                    @relation("FeedbackAuthor", fields: [authorId], references: [id])
+  handledBy    User?                   @relation("FeedbackHandler", fields: [handledById], references: [id])
+  statusHistory FeedbackStatusHistory[]
+
+  @@index([authorId], map: "Feedback_authorId_fkey")
+  @@index([handledById], map: "Feedback_handledById_fkey")
+  @@index([status])
+  @@index([createdAt])
+}
+
+model FeedbackStatusHistory {
+  id             String         @id @default(cuid())
+  feedbackId     String
+  previousStatus FeedbackStatus
+  newStatus      FeedbackStatus
+  changedById    String
+  changedAt      DateTime       @default(now())
+  feedback       Feedback       @relation(fields: [feedbackId], references: [id])
+  changedBy      User           @relation("FeedbackStatusChangedBy", fields: [changedById], references: [id])
+
+  @@index([feedbackId], map: "FeedbackStatusHistory_feedbackId_fkey")
+  @@index([changedById], map: "FeedbackStatusHistory_changedById_fkey")
+  @@index([changedAt])
+}
+
+enum TicketStatus {
+  NEW
+  ASSIGNED
+  INPROG
+  CHECKING
+  ANSWERED
+}
+
+enum FeedbackStatus {
+  PENDING
+  IN_REVIEW
+  IN_PROGRESS
+  DONE
+  REJECTED
+}
